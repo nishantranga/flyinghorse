@@ -51,6 +51,14 @@ export default function AdminPage() {
   const [duration, setDuration] = useState(0);
   const [position, setPosition] = useState(0);
 
+  useEffect(() => {
+    setPosition(currentPosition(playback));
+    const timer = window.setInterval(() => {
+      if (playback.is_playing) setPosition(currentPosition(playback));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [playback]);
+
   const loadRecordings = async () => {
     const client = supabase;
     if (!client) return;
@@ -294,9 +302,9 @@ export default function AdminPage() {
           <p className="helper" style={{ overflowWrap: "anywhere" }}>
             {playback.audio_url || "Your live audio URL will appear here."}
           </p>
-          <audio key={playback.audio_url || "none"} src={playback.audio_url || undefined} preload="metadata" onLoadedMetadata={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onDurationChange={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} />
+          <audio style={{ display: "none" }} key={playback.audio_url || "none"} src={playback.audio_url || undefined} preload="metadata" onLoadedMetadata={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onDurationChange={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} />
           <div style={{ display: "flex", justifyContent: "space-between", marginTop: 16, fontSize: 10, color: "#9aaabd", fontVariantNumeric: "tabular-nums" }}><span>{formatClock(currentPosition(playback))}</span><span>{formatClock(duration)}</span></div>
-          <input aria-label="Seek live audio" type="range" min="0" max={duration || 0} step="1" value={Math.min(currentPosition(playback), duration || 0)} disabled={!playback.audio_url || !duration || busy} onChange={event => { setPosition(Number(event.target.value)); void seekTo(Number(event.target.value)); }} style={{ width: "100%", margin: "10px 0 16px", accentColor: "#82c9ff" }} />
+          <input aria-label="Seek live audio" type="range" min="0" max={duration || 0} step="1" value={Math.min(position, duration || 0)} disabled={!playback.audio_url || !duration || busy} onChange={event => setPosition(Number(event.target.value))} onMouseUp={() => void seekTo(position)} onTouchEnd={() => void seekTo(position)} style={{ width: "100%", margin: "10px 0 16px", accentColor: "#82c9ff" }} />
           <div className="control-row">
             <button aria-label="Rewind 10 seconds" disabled={!playback.audio_url || busy} onClick={() => void seek(-10)}><Rewind /></button>
             <button className="play-control" aria-label={playback.is_playing ? "Pause for everyone" : "Play for everyone"} disabled={!playback.audio_url || busy} onClick={() => void (playback.is_playing ? pause() : resume())}>
