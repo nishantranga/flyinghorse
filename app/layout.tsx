@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AURA — Audio, uninterrupted",
-  description: "A focused, beautifully simple listening experience.",
+  title: "FLYING HORSE — Live Audio",
+  description: "FLYING HORSE live audio listening experience."
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
