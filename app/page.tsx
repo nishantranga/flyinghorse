@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Radio, Volume2, Wifi } from "lucide-react";
+import { AudioLines, Radio, Volume2, Wifi, Volume2 as EnableSoundIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type Playback = {
@@ -36,6 +36,7 @@ export default function ListenPage() {
   const [duration, setDuration] = useState(0);
   const [position, setPosition] = useState(0);
   const [connected, setConnected] = useState(false);
+  const [soundBlocked, setSoundBlocked] = useState(false);
 
   useEffect(() => {
     const client = supabase;
@@ -95,11 +96,13 @@ export default function ListenPage() {
         if (Number.isFinite(target) && Math.abs(audio.currentTime - target) > 2) audio.currentTime = target;
         if (state.is_playing) {
           await audio.play();
+          setSoundBlocked(false);
         } else {
           audio.pause();
         }
       } catch {
-        // Best-effort autoplay. Browsers may block audible autoplay without a prior user gesture.
+        // Browsers require a user gesture before allowing audible playback in some cases.
+        if (!cancelled && state.is_playing) setSoundBlocked(true);
       }
     };
     void sync();
@@ -114,6 +117,18 @@ export default function ListenPage() {
     return () => window.clearInterval(timer);
   }, []);
 
+
+  const enableSound = async () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    try {
+      audio.muted = false;
+      await audio.play();
+      setSoundBlocked(false);
+    } catch {
+      setSoundBlocked(true);
+    }
+  };
 
   const progress = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
 
@@ -150,6 +165,7 @@ export default function ListenPage() {
           <div className="player-footer"><span><Volume2 size={15} /> Immersive audio</span><span><Wifi size={15} /> Live sync</span></div>
         </div>
 
+        {soundBlocked && state.is_playing && <button className="start-button" onClick={() => void enableSound()}><EnableSoundIcon size={17} /> ENABLE SOUND ON THIS DEVICE</button>}
         <p className="no-controls">A CONTINUOUS LISTENING EXPERIENCE <span>·</span> NO SKIP CONTROLS</p>
       </section>
       <footer className="listen-footer"><span>MADE FOR THE MOMENT</span><span>© FLYING HORSE</span></footer>
