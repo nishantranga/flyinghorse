@@ -22,6 +22,14 @@ const emptyPlayback: Playback = {
   playback_started_at: null
 };
 
+function formatClock(seconds: number) {
+  const value = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const hours = Math.floor(value / 3600);
+  const minutes = Math.floor((value % 3600) / 60);
+  const secs = value % 60;
+  return hours ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}` : `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 function currentPosition(p: Playback) {
   if (!p.is_playing || !p.playback_started_at) return Number(p.current_position || 0);
   return Math.max(0, Number(p.current_position || 0) +
@@ -141,7 +149,7 @@ export default function AdminPage() {
     if (error) setMessage("Upload failed: " + error.message);
     else {
       const { data } = client.storage.from("audio-recordings").getPublicUrl(path);
-      setAudioName(file.name.replace(/\\.[^.]+$/, ""));
+      setAudioName(file.name.replace(/\.[^.]+$/, ""));
       setAudioUrl(data.publicUrl);
       setMessage("Upload complete. Press PLAY FOR EVERYONE to start it.");
       await loadRecordings();
@@ -188,6 +196,14 @@ export default function AdminPage() {
       is_playing: true,
       playback_started_at: new Date().toISOString()
     }, "Live audio resumed for everyone.");
+  };
+
+  const seekTo = async (value: number) => {
+    if (!playback.audio_url) return;
+    await savePlayback({
+      current_position: Math.max(0, value),
+      playback_started_at: playback.is_playing ? new Date().toISOString() : null
+    }, "Playback position updated for everyone.");
   };
 
   const seek = async (seconds: number) => {
@@ -258,7 +274,7 @@ export default function AdminPage() {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}><p className="admin-kicker">UPLOADED RECORDINGS</p><button className="secondary-button" onClick={() => setLibraryOpen(false)}><X size={14} /></button></div>
           {recordings.length === 0 ? <p className="helper">No uploaded recordings yet.</p> : recordings.map(item => {
             const publicUrl = supabase?.storage.from("audio-recordings").getPublicUrl(item.name).data.publicUrl || "";
-            return <div key={item.name} className="track-row"><div className="track-info"><b>{item.name.replace(/^\\d+-/, "")}</b><small>{item.created_at ? new Date(item.created_at).toLocaleString() : "Uploaded recording"}</small></div><button className="select-button" onClick={() => { setAudioName(item.name.replace(/^\\d+-/, "").replace(/\\.[^.]+$/, "")); setAudioUrl(publicUrl); setMessage("Recording selected. Press PLAY FOR EVERYONE."); }}>SELECT</button><button className="select-button" aria-label="Delete recording" onClick={() => void deleteRecording(item.name)}><Trash2 size={14} /></button></div>;
+            return <div key={item.name} className="track-row"><div className="track-info"><b>{item.name.replace(/^\\d+-/, "")}</b><small>{item.created_at ? new Date(item.created_at).toLocaleString() : "Uploaded recording"}</small></div><button className="select-button" onClick={() => { setAudioName(item.name.replace(/^\\d+-/, "").replace(/\.[^.]+$/, "")); setAudioUrl(publicUrl); setMessage("Recording selected. Press PLAY FOR EVERYONE."); }}>SELECT</button><button className="select-button" aria-label="Delete recording" onClick={() => void deleteRecording(item.name)}><Trash2 size={14} /></button></div>;
           })}
         </div>}
 
@@ -278,6 +294,9 @@ export default function AdminPage() {
           <p className="helper" style={{ overflowWrap: "anywhere" }}>
             {playback.audio_url || "Your live audio URL will appear here."}
           </p>
+          <audio key={playback.audio_url || "none"} src={playback.audio_url || undefined} preload="metadata" onLoadedMetadata={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onDurationChange={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} />
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 16, fontSize: 10, color: "#9aaabd", fontVariantNumeric: "tabular-nums" }}><span>{formatClock(currentPosition(playback))}</span><span>{formatClock(duration)}</span></div>
+          <input aria-label="Seek live audio" type="range" min="0" max={duration || 0} step="1" value={Math.min(currentPosition(playback), duration || 0)} disabled={!playback.audio_url || !duration || busy} onChange={event => { setPosition(Number(event.target.value)); void seekTo(Number(event.target.value)); }} style={{ width: "100%", margin: "10px 0 16px", accentColor: "#82c9ff" }} />
           <div className="control-row">
             <button aria-label="Rewind 10 seconds" disabled={!playback.audio_url || busy} onClick={() => void seek(-10)}><Rewind /></button>
             <button className="play-control" aria-label={playback.is_playing ? "Pause for everyone" : "Play for everyone"} disabled={!playback.audio_url || busy} onClick={() => void (playback.is_playing ? pause() : resume())}>
