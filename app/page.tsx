@@ -33,29 +33,62 @@ export default function ListenPage() {
   const [needsTap, setNeedsTap] = useState(false);
   const [connected, setConnected] = useState(false);
 
+ 
   useEffect(() => {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
+
     let alive = true;
 
     const load = async () => {
       const [{ data }, { data: settings }] = await Promise.all([
-        supabase.from("playback_state").select("*").eq("id", 1).maybeSingle(),
-        supabase.from("site_settings").select("logo_url").eq("id", 1).maybeSingle()
+        client.from("playback_state").select("*").eq("id", 1).maybeSingle(),
+        client.from("site_settings").select("logo_url").eq("id", 1).maybeSingle()
       ]);
-      if (alive && data) setState({ ...(data as Playback), logo_url: settings?.logo_url || null });
+
+      if (alive && data) {
+        setState({
+          ...(data as Playback),
+          logo_url: settings?.logo_url || null
+        });
+      }
+
       setConnected(true);
     };
+
     load();
 
-    const channel = supabase.channel("public-playback")
-      .on("postgres_changes", { event: "*", schema: "public", table: "playback_state", filter: "id=eq.1" },
-        (payload) => setState((previous) => ({ ...(payload.new as Playback), logo_url: previous.logo_url })))
-      .on("postgres_changes", { event: "*", schema: "public", table: "site_settings", filter: "id=eq.1" },
-        (payload) => setState((previous) => ({ ...previous, logo_url: (payload.new as { logo_url?: string }).logo_url || null })))
+    const channel = client.channel("public-playback")
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "playback_state",
+        filter: "id=eq.1"
+      }, (payload) =>
+        setState((previous) => ({
+          ...(payload.new as Playback),
+          logo_url: previous.logo_url
+        }))
+      )
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "site_settings",
+        filter: "id=eq.1"
+      }, (payload) =>
+        setState((previous) => ({
+          ...previous,
+          logo_url: (payload.new as { logo_url?: string }).logo_url || null
+        }))
+      )
       .subscribe((status) => setConnected(status === "SUBSCRIBED"));
 
-    return () => { alive = false; supabase.removeChannel(channel); };
+    return () => {
+      alive = false;
+      client.removeChannel(channel);
+    };
   }, []);
+
 
   useEffect(() => {
     const audio = audioRef.current;
