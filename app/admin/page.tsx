@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AudioLines, LogIn, Play, Rewind, SkipForward, LogOut } from "lucide-react";
+import { AudioLines, LogIn, Play, Rewind, SkipForward, LogOut, Menu, Upload, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type Playback = {
@@ -37,6 +37,19 @@ export default function AdminPage() {
   const [playback, setPlayback] = useState<Playback>(emptyPlayback);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Sign in to control the live audio.");
+  const [recordings, setRecordings] = useState<{ name: string; created_at?: string; metadata?: { size?: number } }[]>([]);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [position, setPosition] = useState(0);
+
+  const loadRecordings = async () => {
+    const client = supabase;
+    if (!client) return;
+    const { data, error } = await client.storage.from("audio-recordings").list("", { limit: 200, sortBy: { column: "created_at", order: "desc" } });
+    if (error) { setMessage("Could not load recordings: " + error.message); return; }
+    setRecordings((data || []).filter(item => item.name && !item.name.endsWith("/")));
+  };
 
   const loadPlayback = async () => {
     const client = supabase;
@@ -65,6 +78,7 @@ export default function AdminPage() {
       if (alive && data.session) {
         setSignedIn(true);
         void loadPlayback();
+        void loadRecordings();
       }
     });
     const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
@@ -90,6 +104,7 @@ export default function AdminPage() {
       setSignedIn(true);
       setMessage("Signed in. Paste an audio URL to start the live stream.");
       await loadPlayback();
+      await loadRecordings();
     }
     setBusy(false);
   };
@@ -113,6 +128,25 @@ export default function AdminPage() {
       setMessage(successMessage);
     }
     setBusy(false);
+  };
+
+  const uploadRecording = async (file?: File) => {
+    const client = supabase;
+    if (!client || !file) return;
+    if (!file.type.startsWith("audio/")) { setMessage("Please select an audio file."); return; }
+    setUploading(true);
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
+    const path = `${Date.now()}-${safeName}`;
+    const { error } = await client.storage.from("audio-recordings").upload(path, file, { contentType: file.type, upsert: false, cacheControl: "3600" });
+    if (error) setMessage("Upload failed: " + error.message);
+    else {
+      const { data } = client.storage.from("audio-recordings").getPublicUrl(path);
+      setAudioName(file.name.replace(/\\.[^.]+$/, ""));
+      setAudioUrl(data.publicUrl);
+      setMessage("Upload complete. Press PLAY FOR EVERYONE to start it.");
+      await loadRecordings();
+    }
+    setUploading(false);
   };
 
   const playUrl = async () => {
@@ -164,6 +198,17 @@ export default function AdminPage() {
     }, seconds < 0 ? "Moved back 10 seconds." : "Moved forward 10 seconds.");
   };
 
+  const deleteRecording = async (name: string) => {
+    const client = supabase;
+    if (!client || !window.confirm("Delete this uploaded recording permanently?")) return;
+    const { error } = await client.storage.from("audio-recordings").remove([name]);
+    if (error) setMessage("Delete failed: " + error.message);
+    else {
+      setMessage("Recording deleted from storage.");
+      await loadRecordings();
+    }
+  };
+
   const signOut = async () => {
     const client = supabase;
     if (client) await client.auth.signOut();
@@ -204,7 +249,18 @@ export default function AdminPage() {
         </div>
         <p className="admin-kicker">FLYING HORSE / LIVE CONTROL</p>
         <h1>Play audio for everyone.</h1>
-        <p className="muted">Paste one public direct audio URL. No library, no uploads.</p>
+        <p className="muted">Upload a recording or use a public direct audio URL.</p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "18px 0" }}>
+          <label className="secondary-button upload-button" style={{ margin: 0 }}><Upload size={15} /> {uploading ? "UPLOADING..." : "UPLOAD RECORDING"}<input type="file" accept="audio/*" disabled={uploading || busy} onChange={event => { void uploadRecording(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+          <button className="secondary-button" onClick={() => { setLibraryOpen(value => !value); if (!libraryOpen) void loadRecordings(); }}><Menu size={15} /> UPLOADED RECORDINGS</button>
+        </div>
+        {libraryOpen && <div className="panel" style={{ marginBottom: 18 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}><p className="admin-kicker">UPLOADED RECORDINGS</p><button className="secondary-button" onClick={() => setLibraryOpen(false)}><X size={14} /></button></div>
+          {recordings.length === 0 ? <p className="helper">No uploaded recordings yet.</p> : recordings.map(item => {
+            const publicUrl = supabase?.storage.from("audio-recordings").getPublicUrl(item.name).data.publicUrl || "";
+            return <div key={item.name} className="track-row"><div className="track-info"><b>{item.name.replace(/^\\d+-/, "")}</b><small>{item.created_at ? new Date(item.created_at).toLocaleString() : "Uploaded recording"}</small></div><button className="select-button" onClick={() => { setAudioName(item.name.replace(/^\\d+-/, "").replace(/\\.[^.]+$/, "")); setAudioUrl(publicUrl); setMessage("Recording selected. Press PLAY FOR EVERYONE."); }}>SELECT</button><button className="select-button" aria-label="Delete recording" onClick={() => void deleteRecording(item.name)}><Trash2 size={14} /></button></div>;
+          })}
+        </div>}
 
         <label>Audio name
           <input value={audioName} onChange={e => setAudioName(e.target.value)} placeholder="e.g. Live Session" />
