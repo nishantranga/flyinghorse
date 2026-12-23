@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Radio, Volume2, Wifi, Volume2 as EnableSoundIcon } from "lucide-react";
+import { AudioLines, Radio, Volume2, Wifi } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type Playback = {
@@ -79,6 +79,8 @@ export default function ListenPage() {
       try {
         const nextSrc = new URL(state.audio_url as string, window.location.href).href;
         if (audio.src !== nextSrc) {
+          setDuration(0);
+          setPosition(target);
           await new Promise<void>((resolve, reject) => {
             const ready = () => { cleanup(); resolve(); };
             const failed = () => { cleanup(); reject(new Error("Audio source could not be loaded.")); };
@@ -93,7 +95,8 @@ export default function ListenPage() {
           });
         }
         if (cancelled) return;
-        if (Number.isFinite(target) && Math.abs(audio.currentTime - target) > 2) audio.currentTime = target;
+        if (Number.isFinite(target) && Math.abs(audio.currentTime - target) > 1) audio.currentTime = target;
+        setPosition(Number.isFinite(audio.currentTime) ? audio.currentTime : target);
         if (state.is_playing) {
           await audio.play();
           setSoundBlocked(false);
@@ -112,7 +115,7 @@ export default function ListenPage() {
   useEffect(() => {
     const timer = window.setInterval(() => {
       const audio = audioRef.current;
-      if (audio && !audio.paused) setPosition(audio.currentTime);
+      if (audio && Number.isFinite(audio.currentTime)) setPosition(audio.currentTime);
     }, 500);
     return () => window.clearInterval(timer);
   }, []);
@@ -165,7 +168,7 @@ export default function ListenPage() {
           <div className="player-footer"><span><Volume2 size={15} /> Immersive audio</span><span><Wifi size={15} /> Live sync</span></div>
         </div>
 
-        {soundBlocked && state.is_playing && <button className="start-button" onClick={() => void enableSound()}><EnableSoundIcon size={17} /> ENABLE SOUND ON THIS DEVICE</button>}
+        {soundBlocked && state.is_playing && <button className="start-button" onClick={() => void enableSound()}><Volume2 size={17} /> ENABLE SOUND ON THIS DEVICE</button>}
         <p className="no-controls">A CONTINUOUS LISTENING EXPERIENCE <span>·</span> NO SKIP CONTROLS</p>
       </section>
       <footer className="listen-footer"><span>MADE FOR THE MOMENT</span><span>© FLYING HORSE</span></footer>
@@ -173,9 +176,11 @@ export default function ListenPage() {
         autoPlay
         playsInline
         ref={audioRef}
-        onLoadedMetadata={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
+        onLoadedMetadata={event => { setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0); setPosition(event.currentTarget.currentTime); }}
+        onDurationChange={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
         onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
-        onEnded={() => setPosition(duration)}
+        onSeeked={event => setPosition(event.currentTarget.currentTime)}
+        onEnded={() => setPosition(audioRef.current?.duration || duration)}
       />
     </main>
   );
