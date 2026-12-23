@@ -1,11 +1,210 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { AudioLines, LogIn, Pause, Play, Rewind, SkipForward, LogOut } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+
+type Playback = {
+  active_audio_id: string | null;
+  audio_name: string | null;
+  audio_url: string | null;
+  is_playing: boolean;
+  current_position: number;
+  playback_started_at: string | null;
+};
+
+const emptyPlayback: Playback = {
+  active_audio_id: null,
+  audio_name: null,
+  audio_url: null,
+  is_playing: false,
+  current_position: 0,
+  playback_started_at: null
+};
+
+function currentPosition(p: Playback) {
+  if (!p.is_playing || !p.playback_started_at) return Number(p.current_position || 0);
+  return Math.max(0, Number(p.current_position || 0) +
+    (Date.now() - new Date(p.playback_started_at).getTime()) / 1000);
+}
+
+export default function AdminPage() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [signedIn, setSignedIn] = useState(false);
+  const [audioName, setAudioName] = useState("");
+  const [audioUrl, setAudioUrl] = useState("");
+  const [playback, setPlayback] = useState<Playback>(emptyPlayback);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Sign in to control the live audio.");
+
+  const loadPlayback = async () => {
+    const client = supabase;
+    if (!client) return;
+    const { data, error } = await client.from("playback_state").select("*").eq("id", 1).maybeSingle();
+    if (error) {
+      setMessage("Could not load live audio: " + error.message);
+      return;
+    }
+    if (data) {
+      const p = data as Playback;
+      setPlayback(p);
+      setAudioName(p.audio_name || "");
+      setAudioUrl(p.audio_url || "");
+    }
+  };
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client) {
+      setMessage("Supabase is not configured. Check the Vercel environment variables.");
+      return;
+    }
+    let alive = true;
+    client.auth.getSession().then(({ data }) => {
+      if (alive && data.session) {
+        setSignedIn(true);
+        void loadPlayback();
+      }
+    });
+    const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
+      if (alive) setSignedIn(!!session);
+    });
+    return () => {
+      alive = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const login = async () => {
+    const client = supabase;
+    if (!client) {
+      setMessage("Supabase is not configured. Check the Vercel environment variables.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    if (error) {
+      setMessage(error.message);
+    } else {
+      setSignedIn(true);
+      setMessage("Signed in. Paste an audio URL to start the live stream.");
+      await loadPlayback();
+    }
+    setBusy(false);
+  };
+
+  const savePlayback = async (patch: Partial<Playback>, successMessage: string) => {
+    const client = supabase;
+    if (!client) {
+      setMessage("Supabase is not configured.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await client.from("playback_state").upsert({
+      id: 1,
+      ...patch,
+      updated_at: new Date().toISOString()
+    });
+    if (error) {
+      setMessage("Could not update live audio: " + error.message);
+    } else {
+      setPlayback(previous => ({ ...previous, ...patch }));
+      setMessage(successMessage);
+    }
+    setBusy(false);
+  };
+
+  const playUrl = async () => {
+    if (!audioName.trim()) {
+      setMessage("Enter an audio name.");
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(audioUrl.trim());
+      if (parsed.protocol !== "https:") throw new Error();
+    } catch {
+      setMessage("Paste a valid public HTTPS direct audio URL.");
+      return;
+    }
+    await savePlayback({
+      active_audio_id: null,
+      audio_name: audioName.trim(),
+      audio_url: parsed.toString(),
+      is_playing: true,
+      current_position: 0,
+      playback_started_at: new Date().toISOString()
+    }, "Live audio started for everyone.");
+  };
+
+  const pause = async () => savePlayback({
+    current_position: currentPosition(playback),
+    is_playing: false,
+    playback_started_at: null
+  }, "Live audio paused for everyone.");
+
+  const resume = async () => {
+    if (!playback.audio_url) {
+      setMessage("Paste an audio URL and press PLAY FOR EVERYONE first.");
+      return;
+    }
+    await savePlayback({
+      current_position: currentPosition(playback),
+      is_playing: true,
+      playback_started_at: new Date().toISOString()
+    }, "Live audio resumed for everyone.");
+  };
+
+  const seek = async (seconds: number) => {
+    if (!playback.audio_url) return;
+    await savePlayback({
+      current_position: Math.max(0, currentPosition(playback) + seconds),
+      playback_started_at: playback.is_playing ? new Date().toISOString() : null
+    }, seconds < 0 ? "Moved back 10 seconds." : "Moved forward 10 seconds.");
+  };
+
+  const signOut = async () => {
+    const client = supabase;
+    if (client) await client.auth.signOut();
+    setSignedIn(false);
+    setPassword("");
+    setMessage("You have signed out.");
+  };
+
+  if (!signedIn) {
+    return (
+      <main className="admin-login">
+        <section className="login-card">
+          <div className="admin-logo"><AudioLines /></div>
+          <p className="admin-kicker">FLYING HORSE / ADMIN</p>
+          <h1>Live audio control</h1>
+          <p className="muted">Sign in to play one audio stream for everyone.</p>
+          <label>Email address
+            <input value={email} onChange={e => setEmail(e.target.value)} type="email" placeholder="Admin email" />
+          </label>
+          <label>Password
+            <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="Password" />
+          </label>
+          <button className="primary-button full" disabled={busy} onClick={() => void login()}>
+            <LogIn size={16} /> {busy ? "Signing in..." : "SIGN IN"}
+          </button>
+          <p className="helper">{message}</p>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="admin-login">
       <section className="login-card" style={{ width: "min(680px, 94vw)" }}>
-        <div className="admin-logo"><AudioLines /></div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div className="admin-logo"><AudioLines /></div>
+          <button className="secondary-button" onClick={() => void signOut()}><LogOut size={14} /> Sign out</button>
+        </div>
         <p className="admin-kicker">FLYING HORSE / LIVE CONTROL</p>
         <h1>Play audio for everyone.</h1>
-        <p className="muted">Paste one public direct audio URL below. No audio library and no file upload.</p>
+        <p className="muted">Paste one public direct audio URL. No library, no uploads.</p>
 
         <label>Audio name
           <input value={audioName} onChange={e => setAudioName(e.target.value)} placeholder="e.g. Live Session" />
@@ -13,7 +212,6 @@
         <label>Direct audio URL
           <input value={audioUrl} onChange={e => setAudioUrl(e.target.value)} type="url" placeholder="https://example.com/audio.mp3" />
         </label>
-
         <button className="primary-button full" disabled={busy} onClick={() => void playUrl()}>
           <Play size={17} /> {busy ? "Starting..." : "PLAY FOR EVERYONE"}
         </button>
@@ -22,16 +220,16 @@
           <p className="admin-kicker">CURRENT LIVE AUDIO</p>
           <h2 style={{ marginTop: 8 }}>{playback.audio_name || "Nothing playing"}</h2>
           <p className="helper" style={{ overflowWrap: "anywhere" }}>
-            {playback.audio_url || "Your current stream will appear here."}
+            {playback.audio_url || "Your live audio URL will appear here."}
           </p>
           <div className="control-row">
             <button aria-label="Rewind 10 seconds" disabled={!playback.audio_url || busy} onClick={() => void seek(-10)}><Rewind /></button>
             <button className="play-control" disabled={!playback.audio_url || busy} onClick={() => void resume()}><Play /></button>
-            <button disabled={!playback.audio_url || busy} onClick={() => void pause()}><Pause /></button>
+            <button aria-label="Pause for everyone" disabled={!playback.audio_url || busy} onClick={() => void pause()}><Pause /></button>
             <button aria-label="Forward 10 seconds" disabled={!playback.audio_url || busy} onClick={() => void seek(10)}><SkipForward /></button>
           </div>
           <p className="helper">{message}</p>
-          <p className="muted small">Changes are broadcast to connected listeners. A listener may need one tap if their browser blocks autoplay.</p>
+          <p className="muted small">All connected listeners follow this stream. Some browsers may require the listener to tap once to allow sound.</p>
         </div>
       </section>
     </main>
