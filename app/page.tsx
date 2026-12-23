@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Headphones, Radio, Volume2, Wifi } from "lucide-react";
+import { AudioLines, Radio, Volume2, Wifi } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type Playback = {
@@ -35,7 +35,6 @@ export default function ListenPage() {
   const [state, setState] = useState<Playback>(initial);
   const [duration, setDuration] = useState(0);
   const [position, setPosition] = useState(0);
-  const [needsTap, setNeedsTap] = useState(false);
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
@@ -96,13 +95,11 @@ export default function ListenPage() {
         if (Number.isFinite(target) && Math.abs(audio.currentTime - target) > 2) audio.currentTime = target;
         if (state.is_playing) {
           await audio.play();
-          setNeedsTap(false);
         } else {
           audio.pause();
-          setNeedsTap(false);
         }
       } catch {
-        if (!cancelled) setNeedsTap(true);
+        // Best-effort autoplay. Browsers may block audible autoplay without a prior user gesture.
       }
     };
     void sync();
@@ -117,14 +114,6 @@ export default function ListenPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const start = async () => {
-    try {
-      await audioRef.current?.play();
-      setNeedsTap(false);
-    } catch {
-      setNeedsTap(true);
-    }
-  };
 
   const progress = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
 
@@ -161,11 +150,12 @@ export default function ListenPage() {
           <div className="player-footer"><span><Volume2 size={15} /> Immersive audio</span><span><Wifi size={15} /> Live sync</span></div>
         </div>
 
-        {needsTap && <button className="start-button" onClick={() => void start()}><Headphones size={17} /> TAP TO START LISTENING</button>}
         <p className="no-controls">A CONTINUOUS LISTENING EXPERIENCE <span>·</span> NO SKIP CONTROLS</p>
       </section>
       <footer className="listen-footer"><span>MADE FOR THE MOMENT</span><span>© FLYING HORSE</span></footer>
       <audio
+        autoPlay
+        playsInline
         ref={audioRef}
         onLoadedMetadata={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
         onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
