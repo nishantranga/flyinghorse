@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AudioLines, LogIn, Pause, Play, Rewind, SkipForward, LogOut } from "lucide-react";
+import { AudioLines, LogIn, Play, Rewind, SkipForward, LogOut } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type Playback = {
@@ -224,8 +224,9 @@ export default function AdminPage() {
           </p>
           <div className="control-row">
             <button aria-label="Rewind 10 seconds" disabled={!playback.audio_url || busy} onClick={() => void seek(-10)}><Rewind /></button>
-            <button className="play-control" disabled={!playback.audio_url || busy} onClick={() => void resume()}><Play /></button>
-            <button aria-label="Pause for everyone" disabled={!playback.audio_url || busy} onClick={() => void pause()}><Pause /></button>
+            <button className="play-control" aria-label={playback.is_playing ? "Pause for everyone" : "Play for everyone"} disabled={!playback.audio_url || busy} onClick={() => void (playback.is_playing ? pause() : resume())}>
+              {playback.is_playing ? <span style={{ fontSize: 13, fontWeight: 700 }}>Ⅱ</span> : <Play />}
+            </button>
             <button aria-label="Forward 10 seconds" disabled={!playback.audio_url || busy} onClick={() => void seek(10)}><SkipForward /></button>
           </div>
           <p className="helper">{message}</p>
